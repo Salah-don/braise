@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3a0b17">
+<title>Braise — ta série de feu</title>
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{
+  --bordeaux-900:#2a0710; --bordeaux-800:#3a0b17; --bordeaux-700:#4f1020; --bordeaux-600:#6b1a2e;
+  --cognac-700:#8a4318; --cognac-500:#b9672a; --cognac-400:#d28a45; --cognac-300:#e8b06c;
+  --cream:#f6e7d0; --muted:#c9a58a;
+}
+*{box-sizing:border-box;margin:0}
+body{
+  min-height:100dvh;font-family:Georgia,"Iowan Old Style","Palatino Linotype",serif;color:var(--cream);
+  background:radial-gradient(120% 80% at 50% 0%,var(--bordeaux-600) 0%,var(--bordeaux-800) 55%,var(--bordeaux-900) 100%) fixed;
+  display:flex;justify-content:center;padding:max(24px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));
+}
+main{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center}
+.eyebrow{letter-spacing:.3em;text-transform:uppercase;font-size:.72rem;color:var(--cognac-300)}
+input{
+  width:100%;background:transparent;border:0;border-bottom:1px solid var(--cognac-500);color:var(--cream);
+  font:italic 1.6rem Georgia,serif;text-align:center;padding:6px 0;outline:none;
+}
+input:focus-visible{border-bottom-color:var(--cognac-300);box-shadow:0 2px 0 var(--cognac-300)}
+input::placeholder{color:var(--muted);opacity:.7}
+.flame-wrap{position:relative;width:260px;height:300px;display:grid;place-items:center;margin:-20px 0}
+.glow{position:absolute;inset:auto 0 0;height:180px;border-radius:50%;background:radial-gradient(closest-side,rgba(232,150,60,.5),transparent);opacity:.1;transition:opacity .8s}
+.lit .glow{opacity:var(--p,1)}
+canvas#fire{position:relative;width:260px;height:300px}
+.goal{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.85rem;letter-spacing:.15em;text-transform:uppercase}
+.goal input{width:70px;font-size:1.2rem;font-style:normal}
+.bar{width:100%;height:8px;border-radius:99px;background:var(--bordeaux-700);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cognac-500),var(--cognac-300));transition:width .8s}
+.max{color:var(--cognac-300);font-size:.85rem;letter-spacing:.2em;text-transform:uppercase;min-height:1em}
+.count{font-size:4.5rem;line-height:1;color:var(--cognac-300);font-variant-numeric:tabular-nums}
+.count small{display:block;font-size:.8rem;letter-spacing:.25em;text-transform:uppercase;color:var(--muted);margin-top:6px}
+button.light{
+  font:600 1.05rem Georgia,serif;letter-spacing:.12em;text-transform:uppercase;color:var(--bordeaux-900);
+  background:linear-gradient(180deg,var(--cognac-300),var(--cognac-500));border:0;border-radius:999px;
+  padding:16px 34px;min-height:52px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4);transition:transform .15s;
+}
+button.light:active{transform:scale(.96)}
+button.light:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
+button.light[disabled]{background:var(--bordeaux-700);color:var(--cognac-300);box-shadow:none;cursor:default}
+.stats{display:flex;gap:28px;color:var(--muted);font-size:.9rem}
+.stats b{color:var(--cream);font-size:1.2rem}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:100%}
+.d{aspect-ratio:1;border-radius:6px;background:var(--bordeaux-700);border:1px solid rgba(232,176,108,.12)}
+.d.on{background:linear-gradient(180deg,var(--cognac-400),var(--cognac-700));border-color:var(--cognac-300)}
+.d.today{outline:2px solid var(--cognac-300);outline-offset:1px}
+@media (prefers-reduced-motion:reduce){.glow,button.light,.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Ma série</p>
+  <label for="theme" class="eyebrow" style="margin-top:-12px">Thème</label>
+  <input id="theme" maxlength="30" placeholder="Sport, lecture, code…" autocomplete="off">
+
+  <div class="flame-wrap out" id="wrap">
+    <div class="glow"></div>
+    <canvas id="fire" aria-hidden="true"></canvas>
+  </div>
+
+  <div class="count" id="count" aria-live="polite">0<small>jours de feu</small></div>
+  <div class="bar" role="progressbar" aria-label="Progression vers le maximum"><i id="fill"></i></div>
+  <p class="max" id="max"></p>
+  <label class="goal">Maximum <input id="goal" type="number" inputmode="numeric" min="1" max="3650" value="30"> jours</label>
+  <button class="light" id="light">Allumer le feu</button>
+  <div class="stats"><span>Record <b id="best">0</b></span><span>Total <b id="total">0</b></span></div>
+  <div class="grid" id="grid" aria-label="28 derniers jours"></div>
+</main>
+<script>
+const KEY = 'braise.v1';
+const $ = id => document.getElementById(id);
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const shift = (d, n) => { const x = new Date(d); x.setDate(x.getDate()+n); return x; };
+
+// localStorage peut être indisponible (navigation privée) : l'app marche alors en mémoire
+let state = { theme:'', days:[], goal:30 };
+try { state = { ...state, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+if (!Array.isArray(state.days)) state.days = [];
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+
+function streak(days, today) {
+  const set = new Set(days);
+  // la série reste vivante jusqu'à la fin de la journée suivante
+  let d = set.has(dayKey(today)) ? today : shift(today, -1), n = 0;
+  while (set.has(dayKey(d))) { n++; d = shift(d, -1); }
+  return n;
+}
+function bestRun(days) {
+  const s = [...new Set(days)].sort(); let best = 0, run = 0, prev = null;
+  for (const k of s) {
+    const [y,m,dd] = k.split('-').map(Number);
+    const cur = new Date(y, m-1, dd);
+    run = prev && dayKey(shift(prev,1)) === k ? run+1 : 1;
+    best = Math.max(best, run); prev = cur;
+  }
+  return best;
+}
+
+function render() {
+  const today = new Date(), tk = dayKey(today), lit = state.days.includes(tk);
+  const n = streak(state.days, today);
+  $('theme').value = state.theme;
+  $('count').firstChild.nodeValue = n;
+  $('best').textContent = bestRun(state.days);
+  $('total').textContent = new Set(state.days).size;
+  const goal = Math.max(1, state.goal | 0), ratio = Math.min(n / goal, 1);
+  $('goal').value = goal;
+  $('fill').style.width = ratio * 100 + '%';
+  $('max').textContent = n >= goal ? '🔥 Maximum atteint 🔥' : `${n} / ${goal}`;
+  $('wrap').className = 'flame-wrap ' + (lit ? 'lit' : 'out');
+  fireTarget = lit ? 0.4 + 0.6 * ratio : 0.05;
+  $('wrap').style.setProperty('--p', fireTarget);
+  const b = $('light');
+  b.disabled = lit; b.textContent = lit ? 'Le feu brûle ✓' : 'Allumer le feu';
+  const set = new Set(state.days);
+  $('grid').replaceChildren(...Array.from({length:28}, (_, i) => {
+    const d = shift(today, i-27), el = document.createElement('div'), k = dayKey(d);
+    el.className = 'd' + (set.has(k) ? ' on' : '') + (k === tk ? ' today' : '');
+    el.title = k; return el;
+  }));
+}
+
+$('light').onclick = () => {
+  const tk = dayKey(new Date());
+  if (!state.days.includes(tk)) { state.days = [...state.days, tk]; save(); render(); ignite(); }
+};
+$('goal').onchange = e => {
+  const g = Math.min(3650, Math.max(1, parseInt(e.target.value, 10) || 30));
+  state = { ...state, goal: g }; save(); render();
+};
+
+// ---- Feu : particules additives (canvas) ----
+const cv = $('fire'), cx = cv.getContext('2d');
+const W = 260, H = 300, dpr = Math.min(devicePixelRatio || 1, 2);
+cv.width = W * dpr; cv.height = H * dpr; cx.scale(dpr, dpr);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let fireTarget = 0.05, power = 0.05, parts = [], tick = 0;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+// dégradé de vie : blanc chaud -> cognac -> braise bordeaux
+const tint = l => l > .75 ? [255,214,140] : l > .45 ? [232,160,70] : l > .2 ? [196,84,40] : [110,22,38];
+
+function spawn(p, kick = 1) {
+  parts.push({
+    x: W/2 + gauss() * (18 + p * 34), y: H - 36, vx: gauss() * .5,
+    vy: -(1.6 + Math.random() * 1.4 + p * 1.8) * kick,
+    life: 1, decay: rnd(.008, .014) / (.7 + p * .5), size: rnd(14, 26) * (.6 + p * .7), seed: Math.random() * 9,
+  });
+}
+function ignite() { for (let i = 0; i < 120; i++) spawn(1, rnd(1, 1.9)); }
+
+function frame() {
+  tick++;
+  if (!reduce || tick % 8 === 0) {
+    power += (fireTarget - power) * .04;
+    for (let i = 0, n = 1 + power * 7; i < n; i++) if (Math.random() < n - i) spawn(power);
+    if (Math.random() < power * .25) parts.push({ spark: 1, x: W/2 + gauss()*30, y: H - 50, vx: gauss()*1.2, vy: -rnd(2, 4.5) * (.6 + power), life: 1, decay: .014, size: rnd(1, 2.2), seed: 0 });
+    cx.clearRect(0, 0, W, H);
+    cx.globalCompositeOperation = 'lighter';
+    parts = parts.filter(p => p.life > 0);
+    for (const p of parts) {
+      p.x += p.vx + Math.sin(tick * .06 + p.seed) * (p.spark ? .3 : .5) * (1 - p.life * .5);
+      p.y += p.vy; p.vy *= .995; p.life -= p.decay;
+      if (!p.spark) p.size *= .992;
+      const l = Math.max(p.life, 0), [r, g, b] = tint(l), a = p.spark ? l : Math.min(.28, l * .4) * (.4 + power * .6);
+      const gr = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size);
+      gr.addColorStop(0, `rgba(${r},${g},${b},${a})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      cx.fillStyle = gr; cx.beginPath(); cx.arc(p.x, p.y, p.size, 0, 6.283); cx.fill();
+    }
+    cx.globalCompositeOperation = 'source-over';
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+$('theme').oninput = e => { state = { ...state, theme: e.target.value.trim() }; save(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); }); // minuit passé
+render();
+</script>
+</body>
+</html>
